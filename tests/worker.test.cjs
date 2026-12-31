@@ -89,6 +89,14 @@ function runWorker(f, url = f.url, onEvent = () => {}) {
   return completion;
 }
 
+test('the program carries the upstream version and the number of this build', () => {
+  const bytes = fs.readFileSync(worker), fixed = bytes.indexOf(Buffer.from([0xbd, 0x04, 0xef, 0xfe]));
+  const parts = [10, 8, 14, 12].map(offset => bytes.readUInt16LE(fixed + offset));
+  const upstream = fs.readFileSync(path.join(__dirname, '../vendor/MegaDownloader-Revival/My Project/AssemblyInfo.vb'), 'utf8');
+  assert.equal(parts.slice(0, 3).join('.'), /^<Assembly: AssemblyFileVersion\("(\d+\.\d+\.\d+)/m.exec(upstream)[1]);
+  assert.ok(fixed > 0 && Number.isInteger(parts[3]));
+});
+
 test('actual Revival core downloads nested folders, verifies bytes, and pauses/resumes through stdin', { timeout: 40000 }, async t => {
   const f = await fixture(t); let paused = false;
   const result = await runWorker(f, f.url, (event, child) => {

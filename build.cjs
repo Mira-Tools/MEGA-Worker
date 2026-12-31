@@ -2,6 +2,19 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
+// <version of MegaDownloader-Revival>.<commits of this repository>. Without the full history the last number is 0.
+function numbers(upstream) {
+  const info = fs.readFileSync(path.join(upstream, 'My Project/AssemblyInfo.vb'), 'utf8');
+  const release = /^<Assembly: AssemblyFileVersion\("(\d+\.\d+\.\d+)(?:\.\d+)?"\)>/m.exec(info)?.[1];
+  if (!release) throw Error('Cannot read the MegaDownloader-Revival version');
+  const git = (...args) => {
+    const result = spawnSync('git', ['-c', 'credential.helper=', ...args], { cwd: __dirname, encoding: 'utf8', windowsHide: true });
+    return result.status === 0 ? result.stdout.trim() : '';
+  };
+  const count = git('rev-parse', '--is-shallow-repository') === 'false' ? git('rev-list', '--count', '--first-parent', 'HEAD') : '';
+  return { version: `${release}.${count || 0}`, commit: git('rev-parse', '--short=12', 'HEAD') };
+}
+
 function build({ upstream = path.join(__dirname, 'vendor/MegaDownloader-Revival'), test = false, output = path.join(__dirname, test ? 'build/test' : 'build/worker'), work = path.join(__dirname, 'build/compiler') } = {}) {
   upstream = path.resolve(upstream);
   output = path.resolve(output);
@@ -25,6 +38,11 @@ function build({ upstream = path.join(__dirname, 'vendor/MegaDownloader-Revival'
     ...sources.filter(name => !test || name !== 'InternalConfiguration').map(name => `"${path.join(upstream, 'Clases', name + '.vb')}"`),
     ...(test ? [`"${path.join(__dirname, 'TestConfiguration.vb')}"`] : []),
     `"${path.join(__dirname, 'Host.vb')}"`, `"${path.join(__dirname, 'Worker.vb')}"`];
+  const { version, commit } = numbers(upstream);
+  const assembly = path.join(work, 'AssemblyInfo.vb');
+  fs.writeFileSync(assembly, Object.entries({ Title: 'Mira MEGA Worker', Product: 'Mira', Version: version, FileVersion: version, InformationalVersion: version + (commit && ` (${commit})`) })
+    .map(([name, value]) => `<Assembly: System.Reflection.Assembly${name}("${value}")>\n`).join(''));
+  args.push(`"${assembly}"`);
   const response = path.join(work, test ? 'test.rsp' : 'compile.rsp');
   fs.writeFileSync(response, args.join('\n'));
   const result = spawnSync(compiler, ['@' + response], { encoding: 'utf8', windowsHide: true });
@@ -34,7 +52,7 @@ function build({ upstream = path.join(__dirname, 'vendor/MegaDownloader-Revival'
   fs.copyFileSync(path.join(upstream, 'LICENSE'), path.join(output, 'LICENSE-Revival.txt'));
   if (fs.existsSync(path.join(upstream, 'NOTICE'))) fs.copyFileSync(path.join(upstream, 'NOTICE'), path.join(output, 'NOTICE-Revival.txt'));
   fs.writeFileSync(path.join(output, 'QAQRMegaWorker.exe.config'), '<?xml version="1.0"?><configuration><startup useLegacyV2RuntimeActivationPolicy="true"><supportedRuntime version="v4.0" sku=".NETFramework,Version=v4.8"/></startup></configuration>');
-  console.log('Built MEGA worker' + (test ? ' for testing' : ''));
+  console.log(`Built MEGA worker ${version}` + (test ? ' for testing' : ''));
 }
 
 if (require.main === module) {
